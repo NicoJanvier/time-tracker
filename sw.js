@@ -1,5 +1,5 @@
 // Cache-first service worker for offline use. Bump CACHE to force an update.
-const CACHE = 'time-tracker-v4';
+const CACHE = 'time-tracker-v5';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (e) => {

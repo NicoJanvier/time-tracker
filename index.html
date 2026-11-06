@@ -202,6 +202,8 @@
             color: var(--ink); background: var(--field); flex: 1 1 0; min-width: 0;
         }
         .edit-row input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+        .sessions li.editing { flex-wrap: wrap; }
+        .edit-hint { flex-basis: 100%; font-size: 0.75rem; color: var(--muted); text-align: left; margin-top: -2px; }
         .icon-btn {
             width: 30px; height: 30px; border-radius: 8px; border: none;
             font-size: 0.9rem; line-height: 1; padding: 0; cursor: pointer; flex: 0 0 auto;
@@ -424,7 +426,7 @@
                 <h3>Adding or fixing time</h3>
                 <ul>
                     <li><b>Add manually:</b> pick a date, a start and end time, then <b>+ Add</b> — handy for a day you forgot to track.</li>
-                    <li><b>Edit:</b> tap a session's times to change them.</li>
+                    <li><b>Edit:</b> tap a session's times to change them — including the one that's running. Leave its end empty to keep it running with the new start, or fill it in to clock out.</li>
                     <li><b>Delete:</b> the ✕ next to a session (or a whole day in History).</li>
                     <li><b>Overlaps:</b> if a new/edited session overlaps another, you'll be asked to <b>merge</b> them or <b>keep both</b>.</li>
                     <li><b>Forgot to clock out?</b> A session left running overnight is automatically closed at the end of that day (marked <i>auto-closed</i>), so it never bleeds into the next day.</li>
@@ -585,12 +587,21 @@
 
         // insert/replace a session into a day's array, resolving overlaps with completed sessions.
         // returns the new array, or null if the user cancelled.
+        // a candidate with end == null is a running session: it overlaps up to "now" and stays running.
         function applyWithOverlap(arr, cand, replaceIndex) {
             const now = Date.now();
             const rest = arr.filter((_, i) => i !== replaceIndex);
-            const overlaps = rest.filter(s => s.end != null && cand.start < s.end && cand.end > s.start);
+            const candEnd = cand.end ?? now;
+            const overlaps = rest.filter(s => s.end != null && cand.start < s.end && candEnd > s.start);
             if (!overlaps.length) {
                 rest.push(cand);
+            } else if (cand.end == null) {
+                // running session can't sit alongside an overlapping one — only merge is sensible
+                if (!confirm(`Overlaps ${overlaps.length} existing session${overlaps.length>1?'s':''}.\n\nOK = merge into the running session, Cancel = don't save.`)) return null;
+                const kept = rest.filter(s => !overlaps.includes(s));
+                kept.push({ start: Math.min(cand.start, ...overlaps.map(s => s.start)), end: null });
+                kept.sort((a, b) => a.start - b.start);
+                return kept;
             } else if (confirm(`Overlaps ${overlaps.length} existing session${overlaps.length>1?'s':''}.\n\nOK = merge into one, Cancel = choose to keep both.`)) {
                 const merged = {
                     start: Math.min(cand.start, ...overlaps.map(s => s.start)),
@@ -633,11 +644,14 @@
             const id = btn.dataset.save;
             const li = btn.closest('li');
             const sv = li.querySelector('.e-start').value, ev = li.querySelector('.e-end').value;
-            if (!sv || !ev) { alert('Pick start and end time.'); return; }
             const [dk, idx] = id.split('#'); const i = Number(idx);
-            const start = timeToDate(dk, sv), end = timeToDate(dk, ev);
-            if (end <= start) { alert('End time must be after start time.'); return; }
             const data = load();
+            const wasRunning = data[dk]?.[i]?.end == null;
+            // a running session may keep a blank end → it stays running with the new start
+            if (!sv || (!ev && !wasRunning)) { alert('Pick start and end time.'); return; }
+            const start = timeToDate(dk, sv), end = ev ? timeToDate(dk, ev) : null;
+            if (end == null && start > Date.now()) { alert("Start time can't be in the future."); return; }
+            if (end != null && end <= start) { alert('End time must be after start time.'); return; }
             const result = applyWithOverlap(data[dk] || [], { start, end }, i);
             if (!result) return;
             if (result.length) data[dk] = result; else delete data[dk];
@@ -670,22 +684,23 @@
             const now = Date.now();
             return arr.map((s, i) => {
                 const id = `${dateKey}#${i}`;
+                const running = s.end == null;
                 if (editing === id) {
-                    return `<li><div class="edit-row">` +
+                    // running: end starts blank — leave it blank to keep running, fill it to clock out
+                    return `<li class="editing"><div class="edit-row">` +
                         `<input type="time" class="e-start" value="${toTimeVal(s.start)}">` +
                         `<span class="sep">→</span>` +
-                        `<input type="time" class="e-end" value="${toTimeVal(s.end ?? now)}">` +
+                        `<input type="time" class="e-end" value="${running ? '' : toTimeVal(s.end)}"${running ? ' title="Leave empty to keep running"' : ''}>` +
                         `<button class="icon-btn ok" data-save="${id}" title="Save">✓</button>` +
                         `<button class="icon-btn cancel" data-cancel="1" title="Cancel">✕</button>` +
-                        `</div></li>`;
+                        `</div>` +
+                        (running ? `<div class="edit-hint">Leave end empty to keep it running</div>` : '') +
+                        `</li>`;
                 }
-                const running = s.end == null;
                 const endTxt = running ? '<span class="live">now</span>' : fmtClock(s.end);
                 const cap = s.capped ? '<span class="cap">auto-closed</span>' : '';
-                const cls = running ? 'times' : 'times editable';
-                const editAttr = running ? '' : ` data-edit="${id}"`;
                 return `<li>` +
-                    `<span class="${cls}"${editAttr}>${fmtClock(s.start)} → ${endTxt}${cap}</span>` +
+                    `<span class="times editable" data-edit="${id}">${fmtClock(s.start)} → ${endTxt}${cap}</span>` +
                     `<span class="dur">${fmtDuration(effEnd(s, now) - s.start)}</span>` +
                     `<button class="del" data-del="${id}" title="Delete">✕</button></li>`;
             }).join('');
