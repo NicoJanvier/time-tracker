@@ -345,6 +345,7 @@
         .faq ul { margin: 4px 0 8px 18px; }
         .faq li { font-size: 0.88rem; color: var(--muted); line-height: 1.5; margin-bottom: 3px; }
         .faq b { color: var(--ink); font-weight: 650; }
+        .faq .faq-version { margin-top: 22px; font-size: 0.78rem; text-align: center; }
         .faq code { background: var(--field); color: var(--ink); padding: 1px 5px; border-radius: 5px; font-size: 0.85em; }
 
         /* update-available banner */
@@ -409,7 +410,7 @@
         </div>
 
         <p class="footer">
-            Stored locally in your browser · <a id="export">Export CSV</a> · <a id="help-link">How to use?</a>
+            Stored locally in your browser · <a id="export">Export CSV</a> · <a id="help-link">How to use?</a> · <span class="app-version"></span>
         </p>
     </div>
 
@@ -421,7 +422,7 @@
             </div>
             <div class="faq">
                 <h3>Tracking your day</h3>
-                <p>Tap <b>Clock In</b> to start working, <b>Clock Out</b> to stop. The big number is <b>today's total</b>, updating live while you're clocked in. Clock in and out as many times as you like — breaks are just gaps between sessions.</p>
+                <p>Tap <b>Clock In</b> to start working, <b>Clock Out</b> to stop. The big number is <b>today's total</b>, updating live while you're clocked in. Clock in and out as many times as you like — breaks are just gaps between sessions. The line under it shows <b>this week's total</b>.</p>
 
                 <h3>Adding or fixing time</h3>
                 <ul>
@@ -454,8 +455,13 @@
                 <h3>Install on your phone</h3>
                 <p>This is a PWA: open it in your mobile browser and choose <b>Add to Home Screen</b>. It then launches full-screen like a native app and <b>works offline</b>.</p>
 
+                <h3>Updates</h3>
+                <p>When a new version is out, a <b>New version available</b> bar appears at the bottom — tap <b>Reload</b>. Your data is kept. No bar and still on an old version? Fully close the app (or every tab of it) and open it again.</p>
+
                 <h3>Dates &amp; times</h3>
                 <p>All dates and clock times follow <b>your browser/system locale</b> automatically — no setting to configure. (So the date order and 12h/24h clock match your device.)</p>
+
+                <p class="faq-version">Version <b class="app-version"></b></p>
             </div>
         </div>
     </div>
@@ -467,6 +473,10 @@
 
     <script>
         const STORE_KEY = 'timeTracker';
+        // shown in the footer + FAQ so users can tell which build they're on.
+        // keep in step with CACHE in sw.js (bump both together on every deploy).
+        const APP_VERSION = 'v6';
+        document.querySelectorAll('.app-version').forEach(n => { n.textContent = APP_VERSION; });
 
         // ===== Storage: { "YYYY-MM-DD": [{start: ms, end: ms|null}, ...] } =====
         const load = () => { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; } };
@@ -905,6 +915,8 @@
             });
             window.addEventListener('load', () => {
                 navigator.serviceWorker.register('sw.js').then((reg) => {
+                    // installed PWAs / pinned tabs rarely reload, so also check for a new SW when the app comes back into view
+                    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
                     if (reg.waiting && navigator.serviceWorker.controller) { waitingWorker = reg.waiting; showUpdateBar(); }
                     reg.addEventListener('updatefound', () => {
                         const nw = reg.installing;

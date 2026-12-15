@@ -1,10 +1,12 @@
-// Cache-first service worker for offline use. Bump CACHE to force an update.
-const CACHE = 'time-tracker-v5';
+// Cache-first service worker for offline use. Bump CACHE to force an update
+// (and APP_VERSION in index.html to match — it's the version users see).
+const CACHE = 'time-tracker-v6';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (e) => {
   // do NOT skipWaiting here — wait until the user taps "Reload" in the app
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)));
+  // cache: 'reload' skips the browser's HTTP cache so a new SW never stores the previous index.html
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))));
 });
 
 // the page asks us to activate the new version when the user taps Reload
