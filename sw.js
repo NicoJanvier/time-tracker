@@ -1,12 +1,20 @@
 // Cache-first service worker for offline use. Bump CACHE to force an update
 // (and APP_VERSION in index.html to match — it's the version users see).
-const CACHE = 'time-tracker-v6';
+const CACHE = 'time-tracker-v7';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
+// the running app is from before v5 if one of its caches (v2–v4) is still around: activate leaves only the active version's cache
+const isLegacyCache = (k) => { const m = /^time-tracker-v(\d+)$/.exec(k); return !!m && Number(m[1]) <= 4; };
+
 self.addEventListener('install', (e) => {
-  // do NOT skipWaiting here — wait until the user taps "Reload" in the app
-  // cache: 'reload' skips the browser's HTTP cache so a new SW never stores the previous index.html
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))));
+  e.waitUntil((async () => {
+    // cache: 'reload' skips the browser's HTTP cache so a new SW never stores the previous index.html
+    const c = await caches.open(CACHE);
+    await c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })));
+    // normally wait until the user taps "Reload" in the app. Pages from v4 and older can't reliably
+    // show that bar (installed iPhone apps got stuck there), so take over right away for them
+    if ((await caches.keys()).some(isLegacyCache)) self.skipWaiting();
+  })());
 });
 
 // the page asks us to activate the new version when the user taps Reload
