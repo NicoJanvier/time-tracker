@@ -293,6 +293,7 @@
         .hnode.open > .hnode-head .caret { transform: rotate(90deg); }
         .hnode-head .label { flex: 1; }
         .hnode-head.group .label { font-weight: 600; }
+        .hnode-head .label .range { white-space: nowrap; }
         .hnode-head .hrs { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
         .hnode-head.group .hrs { color: var(--muted); }
         .hnode-body { display: none; padding-left: 16px; }
@@ -434,7 +435,7 @@
                 </ul>
 
                 <h3>History &amp; grouping</h3>
-                <p>History collapses progressively as time passes: <b>this week</b> shows one line per day, <b>earlier this month</b> groups into weeks, and <b>older</b> months group into a single line. Tap any row to expand it down to the individual sessions.</p>
+                <p><b>This week</b> shows one line per day; every <b>earlier week</b> collapses into a single line with its week number, start and end dates and total. Weeks always run Monday to Sunday and are never split at the end of a month, so a week's total covers all seven days. Tap any row to expand it down to the individual sessions.</p>
 
                 <h3>Hours format: <code>h:m</code> vs <code>0.00</code></h3>
                 <p>The toggle at the top of History switches how totals read:</p>
@@ -442,7 +443,7 @@
                     <li><code>h:m</code> — hours and minutes, e.g. <b>7h 45m</b> (exact).</li>
                     <li><code>0.00</code> — <b>decimal hours rounded to the nearest quarter</b> (0.25 = 15 min), e.g. <b>7.75</b>. Ideal for pasting into a timesheet.</li>
                 </ul>
-                <p><b>How rounding adds up:</b> in decimal mode each <b>day</b> is rounded to a quarter-hour first, then weeks and months are the <b>sum of those rounded days</b> — so the numbers always reconcile (a week equals its days added up). Individual sessions always stay in <code>h:m</code>. Because each day is rounded, a long period's decimal total can differ by a few minutes from the raw tracked time — that's expected, and matches how per-day timesheet entries work.</p>
+                <p><b>How rounding adds up:</b> in decimal mode each <b>day</b> is rounded to a quarter-hour first, then each week is the <b>sum of those rounded days</b> — so the numbers always reconcile (a week equals its days added up). Individual sessions always stay in <code>h:m</code>. Because each day is rounded, a long period's decimal total can differ by a few minutes from the raw tracked time — that's expected, and matches how per-day timesheet entries work.</p>
 
                 <h3>Where your data lives</h3>
                 <p>Everything is stored <b>locally in this browser</b> (using <code>localStorage</code>) — nothing is sent anywhere, there's no account, and no sync. That means:</p>
@@ -474,9 +475,9 @@
     <script>
         const STORE_KEY = 'timeTracker';
         // shown in the footer + FAQ so users can tell which build they're on.
-        // keep in step with CACHE in sw.js (bump both together on every deploy).
-        const APP_VERSION = 'v7';
-        document.querySelectorAll('.app-version').forEach(n => { n.textContent = APP_VERSION; });
+        // major.minor.patch: keep in step with CACHE in sw.js (bump both together on every deploy).
+        const APP_VERSION = '1.8.0';
+        document.querySelectorAll('.app-version').forEach(n => { n.textContent = 'v' + APP_VERSION; });
 
         // ===== Storage: { "YYYY-MM-DD": [{start: ms, end: ms|null}, ...] } =====
         const load = () => { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; } };
@@ -507,7 +508,7 @@
         const fmtDecimal = (ms) => roundQuarterH(ms).toFixed(2);
         // single-day duration honoring the chosen display mode
         const fmtDur = (ms) => fmtMode === 'dec' ? fmtDecimal(ms) : fmtDuration(ms);
-        // group total (week/month/"this week"): round-then-sum in decimal mode so
+        // group total (week/"this week"): round-then-sum in decimal mode so
         // rows reconcile with their children; exact sum in h:m mode.
         const fmtDaysTotal = (msList) => fmtMode === 'dec'
             ? msList.reduce((s, ms) => s + roundQuarterH(ms), 0).toFixed(2)
@@ -556,14 +557,12 @@
         }
 
         let editing = null;            // "YYYY-MM-DD#index" currently being edited
-        const openNodes = new Set();   // expanded history nodes (d:/w:/m: ids)
+        const openNodes = new Set();   // expanded history nodes (d:/w: ids)
 
         // ===== date grouping helpers =====
         const dayMs = (k) => new Date(k + 'T00:00').getTime();
-        const monthStart = (d) => { const x = new Date(d); x.setHours(0,0,0,0); x.setDate(1); return x.getTime(); };
         const groupBy = (arr, fn) => arr.reduce((o, x) => { const k = fn(x); (o[k] ||= []).push(x); return o; }, {});
         const dayLabel = (k) => new Date(k + 'T00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
-        const monthLabel = (ms) => new Date(ms).toLocaleDateString([], { month: 'long', year: 'numeric' });
         const isoWeek = (date) => {
             const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
             d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));   // nearest Thursday
@@ -572,8 +571,14 @@
         };
         function weekLabel(startMs) {
             const s = new Date(startMs), e = new Date(startMs); e.setDate(e.getDate() + 6);
-            const dm = (d) => d.toLocaleDateString([], { day: 'numeric', month: 'numeric' });
-            return `Week ${isoWeek(s)} — ${dm(s)} - ${dm(e)}`;
+            // show the year whenever the week touches a year other than the current one
+            const y = new Date().getFullYear();
+            const opts = { day: 'numeric', month: 'short' };
+            if (s.getFullYear() !== y || e.getFullYear() !== y) opts.year = 'numeric';
+            // formatRange collapses shared parts in the user's locale: "23–29 Nov", "30 Nov – 6 Dec"
+            const f = new Intl.DateTimeFormat([], opts);
+            const range = f.formatRange ? f.formatRange(s, e) : `${f.format(s)} – ${f.format(e)}`;
+            return `Week ${isoWeek(s)} · <span class="range">${range}</span>`;
         }
 
         // build a ms timestamp for "HH:MM" on a given "YYYY-MM-DD"
@@ -758,7 +763,7 @@
             `</div>`;
         }
 
-        // a collapsible group (week or month) wrapping child nodes
+        // a collapsible group (a week) wrapping child nodes
         function groupNodeHTML(id, label, totalStr, childrenHTML) {
             const open = openNodes.has(id);
             return `<div class="hnode${open ? ' open' : ''}">` +
@@ -778,40 +783,26 @@
                 el.history.innerHTML = '<div class="empty">No previous days yet</div>';
                 return;
             }
-            const sow = startOfWeek(new Date()), som = monthStart(new Date());
+            const sow = startOfWeek(new Date());
             const byDesc = (a, b) => dayMs(b) - dayMs(a);
             // group total: round-then-sum (decimal) or exact sum (h:m) over member days
             const groupTotal = (dks) => fmtDaysTotal(dks.map(k => dayTotal(data[k], now)));
 
-            const thisWeek  = keys.filter(k => dayMs(k) >= sow).sort(byDesc);
-            const thisMonth = keys.filter(k => dayMs(k) < sow && dayMs(k) >= som);
-            const older     = keys.filter(k => dayMs(k) < som);
+            const thisWeek = keys.filter(k => dayMs(k) >= sow).sort(byDesc);
+            const older    = keys.filter(k => dayMs(k) < sow);
 
             let html = '';
 
             // 1) current week → one line per day
             html += thisWeek.map(k => dayNodeHTML(k, data[k])).join('');
 
-            // 2) earlier this month → one line per week (expands to days)
-            const weeks = groupBy(thisMonth, k => keyOf(new Date(startOfWeek(dayMs(k)))));
+            // 2) everything older → one line per full Mon–Sun week (expands to days).
+            //    Weeks are never split at month boundaries: hours are reported per week.
+            const weeks = groupBy(older, k => keyOf(new Date(startOfWeek(dayMs(k)))));
             Object.keys(weeks).sort().reverse().forEach(ws => {
                 const dks = weeks[ws].sort(byDesc);
                 const children = dks.map(k => dayNodeHTML(k, data[k])).join('');
                 html += groupNodeHTML('w:' + ws, weekLabel(dayMs(ws)), groupTotal(dks), children);
-            });
-
-            // 3) older → one line per month (expands to weeks → days)
-            const months = groupBy(older, k => k.slice(0, 7));
-            Object.keys(months).sort().reverse().forEach(ym => {
-                const dks = months[ym];
-                const mweeks = groupBy(dks, k => keyOf(new Date(startOfWeek(dayMs(k)))));
-                let children = '';
-                Object.keys(mweeks).sort().reverse().forEach(ws => {
-                    const wdks = mweeks[ws].sort(byDesc);
-                    children += groupNodeHTML('m' + ym + 'w:' + ws, weekLabel(dayMs(ws)),
-                        groupTotal(wdks), wdks.map(k => dayNodeHTML(k, data[k])).join(''));
-                });
-                html += groupNodeHTML('m:' + ym, monthLabel(dayMs(dks[0])), groupTotal(dks), children);
             });
 
             el.history.innerHTML = html;

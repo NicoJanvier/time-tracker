@@ -1,9 +1,10 @@
 // Cache-first service worker for offline use. Bump CACHE to force an update
 // (and APP_VERSION in index.html to match — it's the version users see).
-const CACHE = 'time-tracker-v7';
+const CACHE = 'time-tracker-1.8.0';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 // the running app is from before v5 if one of its caches (v2–v4) is still around: activate leaves only the active version's cache
+// (caches were named time-tracker-vN up to v7; since 1.8.0 they are time-tracker-<major.minor.patch>, which this never matches)
 const isLegacyCache = (k) => { const m = /^time-tracker-v(\d+)$/.exec(k); return !!m && Number(m[1]) <= 4; };
 
 self.addEventListener('install', (e) => {
